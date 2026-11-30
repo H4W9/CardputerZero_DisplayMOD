@@ -1,6 +1,8 @@
 #!/bin/sh
 set -e
 if [ "$1" = remove ] || [ "$1" = upgrade ]; then
+  # Removing: the service gives the console back as text when it stops
+  [ "$1" = remove ] && [ -d /run/displaymod ] && touch /run/displaymod/restore-console
   systemctl stop displaymod.service 2>/dev/null || true
 fi
 # A hidden BigTermCLI entry is renamed back so dpkg removes or updates it

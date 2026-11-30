@@ -1,0 +1,70 @@
+#!/bin/sh
+# Apply DisplayMOD's BigTermCLI settings to its tmux server (socket
+# "displaymod"): top bar, grid (magnify / fit), scrollback, clock.
+# Run by displaymod-term at start and by bigterm-menu after a change.
+T="tmux -L displaymod"
+conf() { sed -n "s/^$1=//p" /etc/displaymod/displaymod.conf /etc/displaymod.conf 2>/dev/null | head -n 1; }
+
+$T source-file /usr/lib/displaymod/bigterm.tmux.conf
+
+sb=$(conf SCROLLBACK)
+case "$sb" in 2000|10000|50000) ;; *) sb=10000 ;; esac
+$T set -g history-limit "$sb"          # new tabs; open ones keep theirs
+
+# Top bar: tabs on the left, battery and clock on the right. While a mode is
+# on it shows the mode and its main keys instead, as Gh0st's hint bar; with
+# the bar off it appears only then.
+if [ "$(conf CLOCK)" = 12 ]; then clk='%-I:%M %p'; else clk='%H:%M'; fi
+# The keys of each mode, as short as the screen needs (32 to 80 columns)
+HINT='#{?#{==:#{@dm_mode},select},#{?#{e|>=:#{client_width},70},f x z c move  Space start  l lines  Enter copy  Esc done,#{?#{e|>=:#{client_width},45},fxzc move  Space start  Enter copy,Space start  Enter copy}},#{?#{==:#{@dm_mode},find},#{?#{e|>=:#{client_width},70},Enter f older  x newer  Esc done,#{?#{e|>=:#{client_width},45},Enter older  x newer  Esc done,f older  x newer}},#{?#{e|>=:#{client_width},70},f x scroll  z c pan  n find  v select  h keys  Esc done,#{?#{e|>=:#{client_width},45},f x scroll  z c pan  n find  h keys,fx scroll  zc pan  h}}}}'
+$T set -g status-position top \; set -g status-interval 10 \
+   \; set -g status-style "bg=black,fg=white" \
+   \; set -g status-left "#{?pane_in_mode,#[bg=cyan#,fg=black] #{?#{==:#{@dm_mode},select},SELECT,#{?#{==:#{@dm_mode},find},FIND,SCROLL}} #[default] ,}" \
+   \; set -g status-left-length 12 \
+   \; set -g window-status-format "#{?pane_in_mode,, #I }" \
+   \; set -g window-status-current-format "#{?pane_in_mode,,#[bg=cyan#,fg=black] #I }" \
+   \; set -g window-status-separator "" \
+   \; set -g status-right "#{?pane_in_mode,#[fg=cyan]$HINT ,#(/usr/lib/displaymod/bigterm-menu battery) $clk }" \
+   \; set -g status-right-length 80
+if [ "$(conf TERM_BAR)" = 0 ]; then
+  $T set -g status off \
+     \; set-hook -g pane-mode-changed[1] 'if -F "#{pane_in_mode}" "set -g status on" "set -g status off"'
+else
+  $T set -g status on
+  $T set-hook -gu 'pane-mode-changed[1]' 2>/dev/null || true
+fi
+
+# Grid: magnify keeps a fixed size the screen pans over; fit uses the screen.
+# Text wrap off makes the grid 256 columns wide, so long lines are kept whole:
+# the screen follows the cursor, and z/c in scroll mode pan across.
+size=$(conf TERM_SIZE)
+case "$size" in 80x24|100x30|120x40|132x43) ;; *) size=80x24 ;; esac
+x=${size%x*}; y=${size#*x}
+for w in $($T list-windows -a -F '#{window_id}' 2>/dev/null); do set -- "$@" "$w"; done
+if [ "$(conf TERM_GRID)" != magnify ]; then
+  x=""
+  if [ "$(conf WRAP)" = 0 ]; then                # fit's height, but wide
+    y=$($T list-clients -F '#{client_height}' 2>/dev/null | head -n 1)
+    [ -n "$y" ] && [ "$($T show -gv status)" = on ] && y=$((y - 1))
+    [ -n "$y" ] && x=256
+  fi
+elif [ "$(conf WRAP)" = 0 ]; then
+  x=256
+fi
+# A fixed size is set on each tab, never server-wide: with the global
+# window-size at manual, tmux 3.5a (Gh0st) crashes when a tab is opened while
+# the screen is attached. New tabs get the size as soon as they open.
+$T set -g window-size latest
+if [ -n "$x" ]; then
+  $T set-hook -g 'after-new-window[0]' "resize-window -x $x -y $y"
+  for w do $T resize-window -t "$w" -x "$x" -y "$y"; done
+else
+  $T set-hook -gu 'after-new-window[0]' 2>/dev/null || true
+  for w do $T set -wu -t "$w" window-size; done     # back to following the screen
+fi
+
+# Lines wrap at the grid's edge (3.3.0-3.3.3 could turn this off; undo that)
+for t in $($T list-panes -a -F '#{pane_tty}' 2>/dev/null); do
+  [ -w "$t" ] && printf '\033[?7h' > "$t"
+done
+exit 0

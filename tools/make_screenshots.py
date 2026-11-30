@@ -29,21 +29,22 @@ EXE = os.path.join(BUILD, "harness.exe" if os.name == "nt" else "harness")
 
 # name: (script, extra env). Keys: U D L R E X A, W = wait, snap:NAME.
 # Home rows (status bar layout): Mirror, BigTermCLI, Layout, Built-in off,
-# Built-in dark, History, EXT display settings, Status, Wiring, About.
+# Built-in dark, History, Terminal, EXT display settings, Status, Wiring, About.
 D = lambda n: " ".join(["D"] * n)
 SHOTS = {
     "home_not_detected": ("snap:home_not_detected", {"DM_FAKE_PANEL": "missing"}),
     "queued": ("D D R R snap:queued", {}),                    # layout -> 1:1, no bar (queued)
-    "ext_settings": (D(6) + " E snap:ext_settings", {}),
+    "ext_settings": (D(7) + " E snap:ext_settings", {}),
+    "term_settings": (D(6) + " E snap:term_settings", {}),
     "history": (D(5) + " E snap:history", {}),
     "history_list": (D(5) + " E D D D E D snap:history_list", {}),
     "history_delete": (D(5) + " E D D D E D E snap:history_delete", {}),
     "history_clear": (D(5) + " E D D D D E snap:history_clear", {}),
-    "status": (D(7) + " E snap:status", {}),
-    "about": (D(9) + " E snap:about", {}),
+    "status": (D(8) + " E snap:status", {}),
+    "about": (D(10) + " E snap:about", {}),
     "home": ("snap:home", {"DM_EXT_SIZE": "320x240"}),         # also writes home_ext
 }
-README_SET = ["home", "home_ext", "home_not_detected", "queued", "ext_settings",
+README_SET = ["home", "home_ext", "home_not_detected", "queued", "ext_settings", "term_settings",
               "history", "history_list", "history_delete", "history_clear", "status", "about"]
 STORE_SET = ["home", "queued", "ext_settings", "history", "status"]
 

@@ -1,11 +1,52 @@
-fn+F / X       history up / down
-fn+Z / C       cursor left / right
-fn+K / N       line start / end
-shift+fn+L/M   scroll back / forward
-fn+1 .. 0      F1 .. F10
-F6 (fn+6)      next font
-ctrl+key       control keys
-ctrl+B then D  leave, keep session
-exit           end the session
+#Typing
+Esc (tap)      menu
+Fn+Esc         Esc to the program
 hold Esc       quit BigTermCLI
-fn+H or Esc    close this help
+Fn+F / X       up / down (history)
+Fn+Z / C       left / right
+Fn+K / N       line start / end
+Fn+L / M       page up / down
+Fn+1 .. 0      F1 .. F10
+Fn+R / T       smaller / larger text
+F6 (Fn+6)      next font
+Fn+Space       scroll mode
+Fn+V           select mode
+Shift+Fn+L/M   scroll mode, a page back
+Shift+Fn+F/X   scroll up / down
+Shift+Fn+Z/C   pan left / right
+Fn+H           this list
+Fn+J           screenshot of the EXT display
+Ctrl+key       control keys
+Ctrl+B then D  leave, keep the session
+#Scroll mode
+f x            scroll (Fn+F / X too)
+z c            pan the view a column
+Fn+L / M       page
+g G            oldest line / back to the cursor
+u i            previous / next prompt
+r t  m  b      text size, grid, top bar
+n              find: Enter older,
+               Fn+X newer, Esc done
+v              select mode
+p              paste
+o w            new tab, close tab
+Tab, 1-9       next tab, tab 1-9
+s              more settings
+k              send Home
+h              this list
+Esc q          back to typing
+#Select mode
+f x z c        move
+Z C            a word left / right
+Fn+L / M       page
+g G            oldest line / cursor
+Space          start the selection
+l              whole lines
+Enter          copy, back to typing
+Esc, Fn+V      back to typing
+#Menu
+f x            move
+z c            change a value
+Enter          pick (Close: twice)
+a row's key    pick that row
+Esc            close

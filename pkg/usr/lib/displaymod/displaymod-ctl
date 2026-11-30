@@ -26,7 +26,7 @@ BT=/usr/share/APPLaunch/applications/displaymod-bigterm.desktop
 OVDIR=/sys/kernel/config/device-tree/overlays
 OVSRC=/boot/firmware/overlays
 [ -d "$OVSRC" ] || OVSRC=/boot/overlays
-KEYS="MODE BIGTERM MIRROR_LAYOUT ALIGN BORDER_COLOR BUILTIN_OFF SLEEP CLOCK HISTORY HIST_SIZE HIST_DUPS DIM_BUILTIN DETECT BRIGHTNESS ROTATE FONT SPEED BGR TTY DC RST LED"
+KEYS="MODE BIGTERM MIRROR_LAYOUT ALIGN BORDER_COLOR BUILTIN_OFF SLEEP CLOCK HISTORY HIST_SIZE HIST_DUPS TERM_GRID TERM_SIZE TERM_BAR SCROLLBACK CURSOR ALT_ESC WRAP DIM_BUILTIN DETECT BRIGHTNESS ROTATE FONT SPEED BGR TTY DC RST LED"
 
 [ "${DM_DAEMON:-}" = 1 ] || { echo "Use displaymod-send (displaymod-ctl runs inside displaymod.service)"; exit 1; }
 umask 022
@@ -37,12 +37,13 @@ load_conf() {
   MODE=mirror; BIGTERM=1; MIRROR_LAYOUT=bar; DIM_BUILTIN=1; DETECT=1; BRIGHTNESS=sync
   BORDER_COLOR=black; ALIGN=center; BUILTIN_OFF=0; SLEEP=5; CLOCK=24
   HISTORY=1; HIST_SIZE=1000; HIST_DUPS=1
+  TERM_GRID=fit; TERM_SIZE=80x24; TERM_BAR=1; SCROLLBACK=10000; CURSOR=block; ALT_ESC=1; WRAP=1
   ROTATE=90; FONT=t12; SPEED=16000000; BGR=0; TTY=auto
   DC=23; RST=22; LED=26
   # shellcheck disable=SC1090
   [ -f "$CONF" ] && . "$CONF"
   # BigTermCLI fonts; names from earlier versions fall back to Terminus 12
-  case "$FONT" in t12|t14|t16|t18|t20|v8|v16) ;; *) FONT=t12 ;; esac
+  case "$FONT" in t12|t14|t16|t18|t20|ct4x7|ct6x10|ct8x14|v8|v16) ;; *) FONT=t12 ;; esac
   # Pins are fixed: the only free GPIOs on the EXT header (pins 3, 5, 1).
   # The rest are SPI, I2C, UART or power, so they can't be changed.
   DC=23; RST=22; LED=26
@@ -67,13 +68,17 @@ valid() { # key value
     MIRROR_LAYOUT) case "$2" in bar|stretch|plain) return 0 ;; esac ;;
     ALIGN)         case "$2" in top|center|bottom) return 0 ;; esac ;;
     BORDER_COLOR)  case "$2" in black|charcoal|slate|navy|teal|green|maroon|purple|white) return 0 ;; esac ;;
-    BIGTERM|DIM_BUILTIN|BGR|DETECT|BUILTIN_OFF|HISTORY|HIST_DUPS) case "$2" in 0|1) return 0 ;; esac ;;
+    BIGTERM|DIM_BUILTIN|BGR|DETECT|BUILTIN_OFF|HISTORY|HIST_DUPS|TERM_BAR|ALT_ESC|WRAP) case "$2" in 0|1) return 0 ;; esac ;;
     SLEEP)         case "$2" in 0|1|2|5|10|30) return 0 ;; esac ;;
     CLOCK)         case "$2" in 12|24) return 0 ;; esac ;;
     HIST_SIZE)     case "$2" in 100|500|1000|5000) return 0 ;; esac ;;
     BRIGHTNESS)    case "$2" in sync|10|20|30|40|50|60|70|80|90|100) return 0 ;; esac ;;
     ROTATE)        case "$2" in 0|90|180|270) return 0 ;; esac ;;
-    FONT)          case "$2" in t12|t14|t16|t18|t20|v8|v16) return 0 ;; esac ;;
+    FONT)          case "$2" in t12|t14|t16|t18|t20|ct4x7|ct6x10|ct8x14|v8|v16) return 0 ;; esac ;;
+    TERM_GRID)     case "$2" in fit|magnify) return 0 ;; esac ;;
+    TERM_SIZE)     case "$2" in 80x24|100x30|120x40|132x43) return 0 ;; esac ;;
+    SCROLLBACK)    case "$2" in 2000|10000|50000) return 0 ;; esac ;;
+    CURSOR)        case "$2" in block|underline|half) return 0 ;; esac ;;
     SPEED)         case "$2" in 8000000|16000000|24000000|32000000) return 0 ;; esac ;;
     TTY)           case "$2" in auto|fg|[7-9]|1[0-2]) return 0 ;; esac ;;
   esac
@@ -120,6 +125,7 @@ pick_tty() {
 
 font_file() { # BigTermCLI's console font (all shipped in the package)
   case "$FONT" in
+    ct*) f="${FONT}.psf.gz" ;;                         # the CardTerm app's fonts
     t*)  f="ter-u${FONT#t}n.psf.gz" ;;                 # Terminus, the CardputerZero OS terminal font
     v*)  f="vga8x${FONT#v}.psf.gz" ;;                  # the Linux console's VGA fonts
   esac
@@ -368,11 +374,27 @@ map_tty() { # tty: the console the EXT display shows (mirror, BigTermCLI)
   return 0
 }
 
+apply_font() { # BigTermCLI's font on the EXT display's console (it must be in text mode)
+  [ -s "$RUN/tty" ] || return 0
+  f=$(font_file)
+  [ -n "$f" ] || return 0
+  setfont -C "/dev/tty$(cat "$RUN/tty")" "$f" 2>/dev/null || echo "Note: could not set the font $f"
+}
+
 unmap_tty() {
   [ -s "$RUN/tty" ] || return 0
   t=$(cat "$RUN/tty")
   setfont -C "/dev/tty$t" 2>/dev/null
-  con2fbmap "$t" "$(builtin_fb)" 2>/dev/null
+  if grep -q 'fbcon=map:off' /proc/cmdline 2>/dev/null; then
+    # The OS keeps the kernel console off every screen (Gh0st OS). Mapping
+    # this console back to the built-in screen would switch it on there, and
+    # systemd's messages would show over the OS's own screens: unbind it again.
+    for v in /sys/class/vtconsole/vtcon*; do
+      grep -q 'frame buffer' "$v/name" 2>/dev/null && echo 0 > "$v/bind" 2>/dev/null
+    done
+  else
+    con2fbmap "$t" "$(builtin_fb)" 2>/dev/null
+  fi
   rm -f "$RUN/tty"
 }
 
@@ -431,6 +453,27 @@ mode_off() {
   console_quiet "${1:-graphics}"
 }
 
+# The service is stopping: at power-off, restart or by hand. The EXT display
+# goes black first, and the built-in console stays in graphics mode: switching
+# it to text would make the kernel draw console text over the OS's own
+# shutdown screen (Gh0st OS draws one). Only an uninstall gives the console
+# back as text (the package's prerm leaves $RUN/restore-console).
+service_stop() {
+  stop_view
+  p=$(panel_fb)
+  if [ -n "$p" ] && [ -w "/dev/fb$p" ]; then
+    cat /dev/zero > "/dev/fb$p" 2>/dev/null      # black (stops at the end of the screen)
+    sleep 0.2                                    # fbtft sends it to the panel
+  fi
+  if [ -e "$RUN/restore-console" ]; then
+    echo "Removed: EXT display off, console back to text"
+    mode_off text
+  else
+    echo "Stopped: EXT display off, built-in screen left as it is"
+    mode_off graphics
+  fi
+}
+
 apply() {
   bigterm_entry
   case "$MODE" in
@@ -480,9 +523,9 @@ case "$cmd" in
     load_conf
     case "$2" in
       DC|RST|LED|ROTATE|SPEED|BGR) if [ "$MODE" = off ]; then bigterm_entry; else reload_panel; fi ;;
-      DIM_BUILTIN|BRIGHTNESS|BORDER_COLOR|BUILTIN_OFF|SLEEP|CLOCK|HISTORY|HIST_SIZE|HIST_DUPS) ;;   # read live by BigTermCLI / the mirror
+      DIM_BUILTIN|BRIGHTNESS|BORDER_COLOR|BUILTIN_OFF|SLEEP|CLOCK|HISTORY|HIST_SIZE|HIST_DUPS|TERM_GRID|TERM_SIZE|TERM_BAR|SCROLLBACK|CURSOR|ALT_ESC|WRAP) ;;   # read live by BigTermCLI / the mirror
       BIGTERM) bigterm_entry ;;
-      FONT) if [ -s "$RUN/tty" ]; then f=$(font_file); [ -n "$f" ] && setfont -C "/dev/tty$(cat "$RUN/tty")" "$f" 2>/dev/null; fi ;;
+      FONT) apply_font ;;
       TTY) if [ "$MODE" = off ]; then bigterm_entry; else stop_view; unmap_tty; apply; fi ;;
       *) apply ;;
     esac
@@ -503,7 +546,7 @@ case "$cmd" in
         DC|RST|LED|ROTATE|SPEED|BGR) need=panel ;;
         TTY) [ "$need" = panel ] || need=console ;;
         FONT) [ -n "$need" ] || need=font ;;
-        DIM_BUILTIN|BRIGHTNESS|BORDER_COLOR|BUILTIN_OFF|SLEEP|CLOCK|HISTORY|HIST_SIZE|HIST_DUPS|BIGTERM) ;;
+        DIM_BUILTIN|BRIGHTNESS|BORDER_COLOR|BUILTIN_OFF|SLEEP|CLOCK|HISTORY|HIST_SIZE|HIST_DUPS|TERM_GRID|TERM_SIZE|TERM_BAR|SCROLLBACK|CURSOR|ALT_ESC|WRAP|BIGTERM) ;;
         *) case "$need" in ''|font) need=apply ;; esac ;;
       esac
       shift 2
@@ -517,7 +560,7 @@ case "$cmd" in
         console) stop_view; unmap_tty; apply ;;
         apply)   apply ;;
         font)    bigterm_entry
-                 if [ -s "$RUN/tty" ]; then f=$(font_file); [ -n "$f" ] && setfont -C "/dev/tty$(cat "$RUN/tty")" "$f" 2>/dev/null; fi ;;
+                 apply_font ;;
         *)       bigterm_entry ;;
       esac
     fi
@@ -541,9 +584,10 @@ case "$cmd" in
     [ "$MODE" = off ] && exit 0
     wait_hw
     apply ;;
+  font) apply_font ;;       # BigTermCLI opened: the console is in text mode now
   retry)
     [ "$MODE" != off ] && [ -f "$RUN/notfound" ] && [ -z "$(panel_fb)" ] || exit 0
     apply ;;
-  shutdown) mode_off text ;;
+  shutdown) service_stop ;;
   *) sed -n '2,15p' "$0"; exit 2 ;;
 esac

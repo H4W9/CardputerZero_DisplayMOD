@@ -11,7 +11,7 @@
 #include "backend.h"
 
 #define SEND "/usr/lib/displaymod/displaymod-send"
-#define MAX_KEYS 24
+#define MAX_KEYS 48
 
 static dm_pair_t g_set[MAX_KEYS];
 static int g_n;
@@ -56,7 +56,7 @@ static void put(const char *k, const char *v)
 int dm_load(void)
 {
     const char *argv[] = {SEND, "get-all", NULL};
-    char buf[1024];
+    char buf[2048];
     if (run_capture(argv, buf, sizeof buf) != 0) return -1;
     for (char *line = strtok(buf, "\n"); line; line = strtok(NULL, "\n")) {
         char *eq = strchr(line, '=');

@@ -33,3 +33,17 @@ License: OFL-1.1
  Terminus Font, converted from its BDF files to the console's PSF format with
  tools/make_fonts.py; the glyphs are unchanged. The full license is in
  /usr/share/displaymod/fonts/Terminus-OFL.txt.
+
+Files: usr/share/displaymod/fonts/ct6x10.psf.gz usr/share/displaymod/fonts/ct4x7.psf.gz usr/share/displaymod/fonts/ct8x14.psf.gz
+Copyright: 2026 fsender (CardTerm); glcdfont (Adafruit); 2020-2022 Cen-cyun, Luke Liu
+ (BoutiqueBitmap9x9); 2020-2022 warren2060, 2024 ChillType (ChillBitmap);
+ TakWolf (Fusion Pixel); WenQuanYi project (WenQuanYi Bitmap Song)
+License: MIT and BSD and OFL-1.1 and GPL-2.0
+ The fonts of the CardTerm app (https://github.com/fsender/cardterm,
+ src/term_font.h, term_font_small.h, term_font_8x14.h): the single-width
+ Latin, symbol and box-drawing glyphs, converted to the console's PSF format
+ with tools/make_fonts.py, glyphs unchanged. CardTerm's notices and the
+ upstream licenses are in /usr/share/displaymod/fonts/CardTerm/. The 8x14
+ face draws on WenQuanYi Bitmap Song, GPL-2.0; on Debian systems the GPL is
+ in /usr/share/common-licenses/GPL-2, and the modified font source is in the
+ CardTerm repository (packaging/fonts/WenQuanYi/source/).

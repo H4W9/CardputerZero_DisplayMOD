@@ -56,6 +56,52 @@ static int draw_small(canvas_t *c, int x, int y, const char *s, uint16_t col)
     return x;
 }
 
+static __attribute__((unused)) void fill_round(canvas_t *c, int x0, int y0, int w, int h, int r, uint16_t col)
+{
+    for (int y = 0; y < h; y++) {
+        int yy = y0 + y;
+        if (yy < 0 || yy >= c->h) continue;
+        for (int x = 0; x < w; x++) {
+            int xx = x0 + x;
+            if (xx < 0 || xx >= c->w) continue;
+            int dx = x < r ? r - 1 - x : x >= w - r ? x - (w - r) : -1;   /* corners: outside the arc */
+            int dy = y < r ? r - 1 - y : y >= h - r ? y - (h - r) : -1;
+            if (dx >= 0 && dy >= 0 && dx * dx + dy * dy > (r - 1) * (r - 1) + r / 2) continue;
+            c->px[yy * c->w + xx] = col;
+        }
+    }
+}
+
+/* Gh0st OS's "Hold to exit" toast, in its Mint theme: a raised card above
+ * `bottom` with the info icon and the words, and a bar along its foot that
+ * fills (0..100) while the key is held. */
+static __attribute__((unused)) void draw_hold_toast(canvas_t *c, int bottom, const char *text, int pc)
+{
+    const uint16_t SURFACE = rgb(0x14, 0x23, 0x1D), FOOT = rgb(0x0A, 0x13, 0x10);
+    const uint16_t FG = rgb(0xDC, 0xF3, 0xE5), INFO = rgb(0x5F, 0xD0, 0xE8), BORDER = rgb(0x25, 0x42, 0x36);
+    int tw = (int)strlen(text) * DM_SMALL_W;
+    int w = 8 + 11 + 6 + tw + 10, h = 22;
+    if (w > c->w - 12) w = c->w - 12;
+    int x = (c->w - w) / 2, y = bottom - h - 4;
+    fill_round(c, x, y + 2, w, h, 6, FOOT);            /* lifted: its foot below */
+    fill_round(c, x, y, w, h, 6, SURFACE);
+    int cx = x + 8 + 5, cy = y + 10;                  /* info icon: a ring with an i */
+    for (int py = -5; py <= 5; py++)
+        for (int px = -5; px <= 5; px++) {
+            int d = px * px + py * py;
+            if (d >= 16 && d <= 30) c->px[(cy + py) * c->w + cx + px] = INFO;
+        }
+    c->px[(cy - 2) * c->w + cx] = INFO;
+    for (int py = 0; py <= 3; py++) c->px[(cy + py) * c->w + cx] = INFO;
+    draw_small(c, x + 8 + 11 + 6, y + 2, text, FG);
+    int bx = x + 4, by = y + h - 4, bw = w - 8;
+    if (pc < 0) pc = 0;
+    if (pc > 100) pc = 100;
+    for (int py = 0; py < 2; py++)
+        for (int px = 0; px < bw; px++)
+            c->px[(by + py) * c->w + bx + px] = px < bw * pc / 100 ? INFO : BORDER;
+}
+
 static void draw_big(canvas_t *c, int x, int y, const char *s, uint16_t col)
 {
     for (; *s; s++) {

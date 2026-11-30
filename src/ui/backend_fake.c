@@ -6,7 +6,7 @@
 #include "backend.h"
 
 static dm_pair_t g_set[] = {
-    {"MODE", "mirror"}, {"BIGTERM", "1"}, {"MIRROR_LAYOUT", "bar"}, {"DIM_BUILTIN", "1"}, {"DETECT", "1"}, {"BRIGHTNESS", "sync"}, {"BORDER_COLOR", "black"}, {"ALIGN", "center"}, {"BUILTIN_OFF", "0"}, {"SLEEP", "5"}, {"CLOCK", "24"}, {"HISTORY", "1"}, {"HIST_SIZE", "1000"}, {"HIST_DUPS", "1"},
+    {"MODE", "mirror"}, {"BIGTERM", "1"}, {"MIRROR_LAYOUT", "bar"}, {"DIM_BUILTIN", "1"}, {"DETECT", "1"}, {"BRIGHTNESS", "sync"}, {"BORDER_COLOR", "black"}, {"ALIGN", "center"}, {"BUILTIN_OFF", "0"}, {"SLEEP", "5"}, {"CLOCK", "24"}, {"TERM_GRID", "fit"}, {"TERM_SIZE", "80x24"}, {"TERM_BAR", "1"}, {"SCROLLBACK", "10000"}, {"CURSOR", "block"}, {"ALT_ESC", "1"}, {"WRAP", "1"}, {"HISTORY", "1"}, {"HIST_SIZE", "1000"}, {"HIST_DUPS", "1"},
     {"ROTATE", "90"}, {"FONT", "t12"}, {"SPEED", "16000000"}, {"BGR", "0"},
     {"TTY", "auto"}, {"DC", "23"}, {"RST", "22"}, {"LED", "26"},
 };

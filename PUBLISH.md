@@ -4,9 +4,9 @@ Portal: <https://dev.cardputer.cc/#/upload>
 
 ## Package
 
-- Debian package: `dist/displaymod_3.2.1_arm64.deb` (built with `python tools/build_win.py`)
+- Debian package: `dist/displaymod_3.3.17_arm64.deb` (built with `python tools/build_win.py`)
 - Package: `displaymod`
-- Version: `3.2.1`
+- Version: `3.3.17`
 - Architecture: `arm64` (static native binaries)
 - Maintainer: `H4W9 <H4W9@users.noreply.github.com>` (GitHub noreply, no personal email)
 - Depends: `tmux, fbset, kbd, device-tree-compiler`
@@ -35,7 +35,7 @@ Description:
 Adds a 2.8" ILI9341 SPI display (240x320) to the EXT header and mirrors the built-in screen on it.
 
 - 1:1 mirror with a status bar (clock, battery, IP, RAM, CPU) in the spare rows, or stretch to fill
-- BigTermCLI: a full-size terminal on the EXT display, with the same keys and colors as the CLI app and saved command history
+- BigTermCLI: a full-size terminal on the EXT display, laid out like the Gh0st OS terminal (Esc menu, scroll, select and find modes, tabs, top bar), with saved command history and Terminus, CardTerm and VGA fonts
 - Brightness follows the built-in screen, or set it from 10 to 100%
 - Can keep the built-in screen off while mirroring, with a sleep timer
 - Checks for the display at boot and leaves the 5V output off if nothing is connected
@@ -76,7 +76,7 @@ A service loads the display driver. It runs as a systemd dynamic user with a few
 - [x] Maintainer has an email address
 - [x] 256 x 256 store icon
 - [ ] Share code free in the store index
-- [ ] 3.2.1 tested on a real CardputerZero
+- [x] 3.3.17 tested on a real CardputerZero
 - [ ] Owner approved submission
 
 ## Submission result

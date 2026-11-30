@@ -76,6 +76,24 @@ jobs:
             esac
           done
 
+      - name: Check BigTermCLI's tmux setup loads
+        run: |
+          sudo apt-get install -y -qq tmux >/dev/null
+          tmux -V
+          d=$PWD/pkg/usr/lib/displaymod
+          tmux -L ci -f "$d/bigterm.tmux.conf" new-session -d -s dm -x 53 -y 20
+          tmux -L ci source-file "$d/bigterm.tmux.conf"
+          # bigterm-tmux against this server, with the repo's config file
+          sed -e "s#tmux -L displaymod#tmux -L ci#" -e "s#/usr/lib/displaymod/bigterm.tmux.conf#$d/bigterm.tmux.conf#" \
+            "$d/bigterm-tmux" > /tmp/bigterm-tmux
+          sh -e /tmp/bigterm-tmux
+          tmux -L ci new-window -d
+          sh -e /tmp/bigterm-tmux
+          test "$(tmux -L ci show -gv status)" = on
+          test "$(tmux -L ci show -gv history-limit)" = 10000
+          tmux -L ci list-keys -T copy-mode | grep -q search-backward
+          tmux -L ci kill-server
+
       - name: Check the generated overlays compile
         run: |
           sudo apt-get install -y -qq device-tree-compiler >/dev/null

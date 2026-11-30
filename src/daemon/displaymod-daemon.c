@@ -207,6 +207,8 @@ static int bigterm_on(uid_t uid, int pid, int out)
     if (f) { fprintf(f, "%u %d\n", (unsigned)uid, pid); fclose(f); }
     for (int i = 0; i < 30 && access(BTACK, F_OK) != 0; i++) usleep(100000);   /* mirror switched to text */
     g_bt_prev_vt = switch_vt(tty);                 /* fbcon only draws the active console */
+    char *font[] = {"font", NULL};                 /* a font chosen while mirroring takes now */
+    run_ctl(font, 2);
     dprintf(out, "%d\n", tty);
     return 0;
 }

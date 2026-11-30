@@ -32,7 +32,7 @@
 #define C_RED_FG  0xFFBEB4
 
 enum page { P_HOME, P_SCREEN, P_STATUS, P_CONFIRM, P_DONE, P_WIRING, P_ABOUT, P_HISTORY, P_LEAVE,
-            P_HIST_LIST, P_HIST_ITEM, P_HIST_CLEAR };
+            P_HIST_LIST, P_HIST_ITEM, P_HIST_CLEAR, P_TERM };
 
 #ifndef DM_VERSION
 #define DM_VERSION "dev"
@@ -81,7 +81,8 @@ static int g_np;
 static int is_live(const char *k)
 {
     static const char *const L[] = {"BRIGHTNESS", "BORDER_COLOR", "BUILTIN_OFF", "SLEEP", "CLOCK", "DIM_BUILTIN",
-                                     "BIGTERM", "HISTORY", "HIST_SIZE", "HIST_DUPS", NULL};
+                                     "BIGTERM", "HISTORY", "HIST_SIZE", "HIST_DUPS", "TERM_GRID", "TERM_SIZE",
+                                     "TERM_BAR", "SCROLLBACK", "CURSOR", "ALT_ESC", "WRAP", NULL};
     for (int i = 0; L[i]; i++) if (!strcmp(L[i], k)) return 1;
     return 0;
 }
@@ -130,12 +131,20 @@ static const char *const BORDER_N[] = {"Black", "Charcoal", "Slate", "Navy", "Te
 static const char *const ROT_V[] = {"90", "270", "0", "180", NULL};
 static const char *const ROT_N[] = {"90\xC2\xB0 wide", "270\xC2\xB0 wide", "0\xC2\xB0 tall", "180\xC2\xB0 tall", NULL};
 /* same order as F6 in BigTermCLI: Terminus (the CardputerZero OS terminal
- * font), then the console's VGA fonts */
-static const char *const FONT_V[] = {"t12", "t14", "t16", "t18", "t20", "v8", "v16", NULL};
+ * font), the CardTerm app's fonts, then the console's VGA fonts */
+static const char *const FONT_V[] = {"t12", "t14", "t16", "t18", "t20", "ct4x7", "ct6x10", "ct8x14", "v8", "v16", NULL};
 static const char *const FONT_N[] = {"Terminus 12 \xE2\x80\xA2 53x20", "Terminus 14 \xE2\x80\xA2 40x17",
                                      "Terminus 16 \xE2\x80\xA2 40x15", "Terminus 18 \xE2\x80\xA2 32x13",
-                                     "Terminus 20 \xE2\x80\xA2 32x12", "VGA 8x8 \xE2\x80\xA2 40x30",
-                                     "VGA 8x16 \xE2\x80\xA2 40x15", NULL};
+                                     "Terminus 20 \xE2\x80\xA2 32x12", "CardTerm 4x7 \xE2\x80\xA2 80x34",
+                                     "CardTerm 6x10 \xE2\x80\xA2 53x24", "CardTerm 8x14 \xE2\x80\xA2 40x17",
+                                     "VGA 8x8 \xE2\x80\xA2 40x30", "VGA 8x16 \xE2\x80\xA2 40x15", NULL};
+static const char *const GRID_V[] = {"fit", "magnify", NULL};
+static const char *const GRID_N[] = {"Fit the screen", "Magnify", NULL};
+static const char *const TSIZE_V[] = {"80x24", "100x30", "120x40", "132x43", NULL};
+static const char *const SBACK_V[] = {"2000", "10000", "50000", NULL};
+static const char *const SBACK_N[] = {"2000 lines", "10000 lines", "50000 lines", NULL};
+static const char *const CURSOR_V[] = {"block", "underline", "half", NULL};
+static const char *const CURSOR_N[] = {"Block", "Underline", "Half block", NULL};
 static const char *const BRIGHT_V[] = {"sync", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100", NULL};
 static const char *const BRIGHT_N[] = {"Match built-in", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%", NULL};
 static const char *const SPEED_V[] = {"8000000", "16000000", "24000000", "32000000", NULL};
@@ -157,6 +166,7 @@ static const item_t HOME[] = {
     {K_TOGGLE, "Built-in off while mirroring", "BUILTIN_OFF", NULL, NULL, "1", "0", 0},
     {K_TOGGLE, "Built-in dark in BigTermCLI", "DIM_BUILTIN", NULL, NULL, "1", "0", 0},
     {K_LINK, "BigTermCLI history", NULL, NULL, NULL, NULL, NULL, P_HISTORY},
+    {K_LINK, "BigTermCLI terminal", NULL, NULL, NULL, NULL, NULL, P_TERM},
     {K_LINK, "EXT display settings", NULL, NULL, NULL, NULL, NULL, P_SCREEN},
     {K_LINK, "Status & uninstall", NULL, NULL, NULL, NULL, NULL, P_STATUS},
     {K_LINK, "Wiring help", NULL, NULL, NULL, NULL, NULL, P_WIRING},
@@ -167,11 +177,22 @@ static const item_t SCREEN[] = {
     {K_PICK, "Sleep (built-in off)", "SLEEP", SLEEP_V, SLEEP_N, NULL, NULL, 0},
     {K_PICK, "Clock", "CLOCK", CLOCK_V, CLOCK_N, NULL, NULL, 0},   /* status bar and BigTermCLI */
     {K_PICK, "Rotation", "ROTATE", ROT_V, ROT_N, NULL, NULL, 0},
-    {K_PICK, "BigTermCLI font", "FONT", FONT_V, FONT_N, NULL, NULL, 0},
     {K_PICK, "SPI speed", "SPEED", SPEED_V, SPEED_N, NULL, NULL, 0},
     {K_TOGGLE, "Swap red / blue", "BGR", NULL, NULL, "1", "0", 0},
     {K_TOGGLE, "Start only if detected", "DETECT", NULL, NULL, "1", "0", 0},
     {K_INFO, "Pins DC / RST / LED", NULL, NULL, NULL, NULL, NULL, 0},   /* fixed: 23 / 22 / 26 */
+};
+/* BigTermCLI's own settings, as in the Gh0st OS terminal (its menu's
+ * More settings shows the same) */
+static const item_t TERM[] = {
+    {K_PICK, "Text size", "FONT", FONT_V, FONT_N, NULL, NULL, 0},
+    {K_PICK, "Grid", "TERM_GRID", GRID_V, GRID_N, NULL, NULL, 0},
+    {K_PICK, "Magnify grid", "TERM_SIZE", TSIZE_V, TSIZE_V, NULL, NULL, 0},
+    {K_TOGGLE, "Top bar", "TERM_BAR", NULL, NULL, "1", "0", 0},
+    {K_PICK, "Scrollback", "SCROLLBACK", SBACK_V, SBACK_N, NULL, NULL, 0},
+    {K_PICK, "Cursor", "CURSOR", CURSOR_V, CURSOR_N, NULL, NULL, 0},
+    {K_TOGGLE, "Alt sends Esc", "ALT_ESC", NULL, NULL, "1", "0", 0},
+    {K_TOGGLE, "Text wrap", "WRAP", NULL, NULL, "1", "0", 0},
 };
 static const item_t HISTORY[] = {
     {K_TOGGLE, "Save command history", "HISTORY", NULL, NULL, "1", "0", 0},
@@ -219,7 +240,8 @@ static const char *const ABOUT[] = {
     "",
     "#BigTermCLI",
     "-Full terminal on the EXT display",
-    "-Same keys and colors as the CLI app",
+    "-Menu, scroll, select, find, tabs (as Gh0st OS)",
+    "-Terminus, CardTerm and VGA fonts",
     "-Command history kept across reboots",
     "-Starts in your home folder",
     "",
@@ -357,7 +379,7 @@ static void change(const char *key, const char *v)
     int had = g_np > 0;
     if (is_live(key) && pend_idx(key) < 0 && dm_set_async(key, v) == 0) quiet_poll();
     else pend_set(key, v);
-    if (g_page == P_HOME || g_page == P_SCREEN) {          /* Apply row at the top */
+    if (g_page == P_HOME || g_page == P_SCREEN || g_page == P_TERM) {   /* Apply row at the top */
         if (!had && g_np) g_focus_idx++;
         else if (had && !g_np && g_focus_idx > 0) g_focus_idx--;
     }
@@ -650,7 +672,7 @@ static void build_view(enum page pg, int chip, const dm_pair_t *st, int stn)
                                      " change   A apply   ESC back"
                                    : LV_SYMBOL_UP LV_SYMBOL_DOWN " move   " LV_SYMBOL_LEFT LV_SYMBOL_RIGHT
                                      " change   ENTER select   ESC back");
-    if (g_np && (pg == P_HOME || pg == P_SCREEN)) {
+    if (g_np && (pg == P_HOME || pg == P_SCREEN || pg == P_TERM)) {
         static char lbl[32];
         snprintf(lbl, sizeof lbl, "Apply changes (%d)", g_np);
         static item_t ap = {K_BUTTON, "", NULL, NULL, NULL, NULL, NULL, ACT_APPLY};
@@ -661,8 +683,9 @@ static void build_view(enum page pg, int chip, const dm_pair_t *st, int stn)
         lv_obj_set_style_text_color(lv_obj_get_child(r, 0), lv_color_hex(C_WARN_FG), 0);
     }
     switch (pg) {
-    case P_HOME:    lv_label_set_text(g_title, "DisplayMOD"); items = HOME; n = 12; break;
-    case P_SCREEN:  lv_label_set_text(g_title, "EXT display"); items = SCREEN; n = 9; break;
+    case P_HOME:    lv_label_set_text(g_title, "DisplayMOD"); items = HOME; n = 13; break;
+    case P_SCREEN:  lv_label_set_text(g_title, "EXT display"); items = SCREEN; n = 8; break;
+    case P_TERM:    lv_label_set_text(g_title, "BigTermCLI terminal"); items = TERM; n = 8; break;
     case P_CONFIRM: lv_label_set_text(g_title, "Uninstall"); items = CONFIRM; n = 4; break;
     case P_STATUS:  lv_label_set_text(g_title, "Status"); status_rows(st, stn); break;
     case P_WIRING:  lv_label_set_text(g_title, "Wiring help"); wiring_rows(); break;

@@ -3,6 +3,7 @@
 
     pip install --user pillow
     python tools/make_fonts.py TERMINUS_BDF_DIR KERNEL_LIB_FONTS_DIR
+    python tools/make_fonts.py cardterm CARDTERM_SRC_DIR
 
 Two faces, kept in the repo (pkg/usr/share/displaymod/fonts/) with their
 licenses, so the normal build needs none of the sources:
@@ -10,6 +11,9 @@ licenses, so the normal build needs none of the sources:
 - Terminus 12/14/16/18/20 (ter-u*n.bdf): the CardputerZero OS terminal font.
   A bitmap face, converted glyph for glyph.
 - VGA 8x8 and 8x16: the Linux kernel's console fonts (lib/fonts), as they are.
+- CardTerm 6x10, Small 4x7 and 8x14: the fonts of the CardTerm app
+  (github.com/fsender/cardterm, src/term_font*.h), its Latin part. The
+  "cardterm" form writes only these three.
 
 256 glyphs (512 would cost the console its bright colors). The console clears
 cells with glyph 32 itself, not through the Unicode table, so ASCII stays at
@@ -101,6 +105,31 @@ def terminus(path):
 
 
 
+def cardterm(path):
+    """Cells {char: rows of 0/1}, width, height from a CardTerm font table
+    (bits: one uint16 per row, bit c = column c; glyphs {cp, cells, w, offset})."""
+    with open(path, encoding="utf-8") as fh:
+        s = fh.read()
+    bits_at = s.index("bits_")
+    bits = [int(v, 16) for v in re.findall(r"0x([0-9A-Fa-f]{4})", s[s.index("{", bits_at):s.index("};", bits_at)])]
+    g_at = s.index("TermGlyph glyphs_")
+    entries = re.findall(r"\{0x([0-9A-Fa-f]+),\s*(\d+),\s*(\d+),\s*(\d+)\}", s[g_at:s.index("};", g_at)])
+    m = re.search(r"FontTable font_\w+ = \{\s*\w+, \d+, \w+, (\d+), (\d+), (\d+)", s)
+    rows, w, h = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    glyphs = {}
+    for cp, cells, _gw, off in entries:
+        if int(cells) != 1:
+            continue                                  # double-width: not in a 256-glyph console font
+        off = int(off)
+        cell = [[(bits[off + y] >> x) & 1 for x in range(w)] for y in range(min(rows, h))]
+        glyphs[chr(int(cp, 16))] = cell + [[0] * w for _ in range(h - len(cell))]
+    glyphs[" "] = [[0] * w for _ in range(h)]
+    return glyphs, w, h
+
+
+CARDTERM = [("term_font.h", "ct6x10"), ("term_font_small.h", "ct4x7"), ("term_font_8x14.h", "ct8x14")]
+
+
 def kernel_vga(path, h):
     with open(path, encoding="latin-1") as fh:
         s = fh.read()
@@ -130,11 +159,11 @@ def psf2(w, h, cells, slots):
     return hdr + data + table
 
 
-def save(name, w, h, cells, slots):
+def save(name, w, h, cells, slots, out=None):
     buf = io.BytesIO()
     with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as gz:
         gz.write(psf2(w, h, cells, slots))
-    for d in OUT:
+    for d in out or OUT:
         with open(os.path.join(d, name), "wb") as fh:
             fh.write(buf.getvalue())
     print("%-24s %2dx%-2d cell, %dx%d on 320x240" % (name, w, h, 320 // w, 240 // h))
@@ -149,11 +178,16 @@ def from_glyphs(glyphs, w, h):
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__)
+    if sys.argv[1] == "cardterm":
+        for src, name in CARDTERM:
+            g, w, h = cardterm(os.path.join(sys.argv[2], src))
+            save(name + ".psf.gz", w, h, *from_glyphs(g, w, h), out=OUT[:1])   # store edition only
+        return
     ter, kdir = sys.argv[1:]
     for d in OUT:
         os.makedirs(d, exist_ok=True)
-        for f in os.listdir(d):                       # replace all fonts
-            if f.endswith(".psf.gz"):
+        for f in os.listdir(d):                       # replace the Terminus and VGA fonts
+            if f.endswith(".psf.gz") and not f.startswith("ct"):
                 os.remove(os.path.join(d, f))
     for px in (12, 14, 16, 18, 20):
         g, w, h = terminus(os.path.join(ter, "ter-u%dn.bdf" % px))

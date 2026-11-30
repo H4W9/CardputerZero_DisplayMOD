@@ -11,7 +11,9 @@ Second screen for the M5Stack CardputerZero. DisplayMOD drives a 2.8" ILI9341 SP
 - 1:1 mirror of the built-in screen, with a status bar (clock, battery, IP, RAM, CPU) in the spare rows
 - 12- or 24-hour clock in the status bar and on BigTermCLI's built-in screen page
 - Layouts: status bar, stretch, or no bar with top/center/bottom position and a border color
-- BigTermCLI: terminal on the EXT display with the same keys and colors as the CLI app, starting in your home folder
+- BigTermCLI: terminal on the EXT display, laid out like the Gh0st OS terminal: an Esc menu, scroll, select and find modes, copy and paste, tabs, a top bar, and the CLI app's keys and colors. It starts in your home folder
+- BigTermCLI settings: text size, fit or magnify grid (80x24 to 132x43), top bar, scrollback, cursor, Alt sends Esc, text wrap
+- Fonts: Terminus 12–20 (the CardputerZero OS terminal font), the CardTerm app's 4x7, 6x10 and 8x14, and the console's VGA 8x8 and 8x16
 - Command history in BigTermCLI, saved after every command and kept across reboots. View the saved commands, delete single ones, or clear them all (asks first)
 - Brightness follows the built-in screen, or set it yourself (10–100%)
 - Option to keep the built-in screen off while mirroring, with an idle sleep timer (BigTermCLI has its own setting for the built-in screen)
@@ -41,7 +43,7 @@ Leave the touch (T_*) and SD pins unconnected and don't use pin 2 (5V in). Power
 Copy the `.deb` to the CardputerZero, then:
 
 ```
-sudo apt install ./displaymod_3.2.1_arm64.deb
+sudo apt install ./displaymod_3.3.17_arm64.deb
 sudo reboot
 ```
 
@@ -75,20 +77,31 @@ Quick settings (brightness, border color, sleep, built-in screen, history) apply
 
 ![Saved commands](screenshots/app_history_list.png) ![Delete one command](screenshots/app_history_delete.png)
 
-**BigTermCLI**: type on the CardputerZero, read on the EXT display.
+**BigTermCLI**: type on the CardputerZero, read on the EXT display. It works like the Gh0st OS terminal.
 
 | Keys | Action |
 |---|---|
-| fn+F / X | history up / down |
-| fn+Z / C | cursor left / right |
-| fn+K / N | line start / end |
-| shift+fn+L / M | scroll back / forward |
+| Esc (tap) | menu: Send Esc, scroll and select mode, text size, grid, find, paste, tabs, top bar, more settings, help, close |
+| fn+Esc | Esc to the program |
+| hold Esc | quit: a "Hold to exit" toast fills for 0.7 s, as in Gh0st OS |
+| fn+F / X, fn+Z / C | up / down (history), left / right |
+| fn+K / N, fn+L / M | line start / end, page up / down |
 | fn+1 … 0 | F1 … F10 |
-| F6 (fn+6) | next font |
-| fn+H | help |
-| hold Esc | quit |
+| fn+R / T, F6 | smaller / larger text, next font |
+| fn+Space | scroll mode: f/x scroll a row, z/c pan the view a column (the cursor stays), g/G oldest line/back to the cursor, u/i prompts, n find (as you type), v select, p paste, o/w tabs, s settings, h keys. The top bar shows the main keys |
+| fn+V | select mode: f/x/z/c move, Space start, l lines, Enter copy |
+| shift+fn+L / M | scroll mode a page back / forward |
+| shift+fn+F / X / Z / C | scroll mode: a row up / down, a column left / right |
+| fn+H | every key on one screen |
+| fn+J | screenshot of the EXT display, saved in ~/Pictures/Screenshots |
 
-BigTermCLI uses Terminus 12 by default, the CardputerZero OS terminal font: a bitmap face, so text stays sharp. Terminus also comes at 14, 16, 18 and 20, and the console's VGA 8x8 and 8x16 fonts are there too. Choose the font in the app under EXT display settings, in the `displaymod` menu, or with F6 in BigTermCLI.
+In the menu, f/x move, z/c change a value, Enter picks and a row's letter picks that row. Close tab and Close app need Enter twice. The top bar shows the tabs, battery and clock.
+
+**Grid:** *Fit* gives programs what fits on the screen. *Magnify* gives them a fixed grid (80x24 by default) and the screen follows the cursor; z/c in scroll mode pans. With **Text wrap** off the grid is 256 columns wide, so long lines stay on one line: the screen follows the cursor, and z/c in scroll mode pan across to the rest. `ls` still lays out its columns for the screen's width.
+
+**Fonts:** BigTermCLI uses Terminus 12 by default, the CardputerZero OS terminal font. It's a bitmap face, so text stays sharp. Also included: Terminus 14–20, the CardTerm app's fonts (4x7 for 80x34, 6x10, 8x14), and the console's VGA 8x8 and 8x16. Choose one in the app under BigTermCLI terminal, in BigTermCLI's menu, or with fn+R / T or F6.
+
+![BigTermCLI terminal settings](screenshots/app_term_settings.png)
 
 `exit` ends the session; ctrl+B then D leaves it running for next time.
 

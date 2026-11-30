@@ -31,3 +31,15 @@ __dm_history() {
   fi
 }
 PROMPT_COMMAND="__dm_history${PROMPT_COMMAND:+; $PROMPT_COMMAND}"
+# Mark the prompt (OSC 133) so u / i in scroll mode jump between prompts
+case "$PS1" in *']133;'*) ;; *) PS1='\[\e]133;A\a\]'"$PS1" ;; esac
+
+# ls lays out its columns for the width you see: with Text wrap off (or a
+# magnified grid) the terminal is wider than the screen. "function" keeps a
+# ~/.bashrc alias for ls (--color=auto) from getting in the way.
+function ls {
+  local w=
+  [ -t 1 ] && [ -n "$TMUX" ] &&
+    w=$(tmux display -p '#{?#{e|<:#{client_width},#{window_width}},#{client_width},}' 2>/dev/null)
+  if [ -n "$w" ]; then command ls -w "$w" "$@"; else command ls "$@"; fi
+}

@@ -1,0 +1,343 @@
+#!/bin/bash
+# BigTermCLI's menu, settings and key list (tmux popups on the EXT display),
+# and the small jobs its keys run. Laid out like the Gh0st OS terminal.
+#   bigterm-menu menu | settings | help      a popup page
+#   bigterm-menu size -1 | 1 | next          text size (F6 = next font)
+#   bigterm-menu grid | bar                  switch magnify/fit, top bar
+#   bigterm-menu battery                     for the top bar
+# In a page: f/x or Up/Down move, z/c or Left/Right change, Enter picks,
+# a row's letter picks it, Esc closes.
+
+export LC_ALL=C.UTF-8            # count characters, not bytes, when laying out rows
+T=(tmux -L displaymod)
+SEND=/usr/lib/displaymod/displaymod-send
+HELP=/usr/lib/displaymod/bigterm-help.txt
+
+conf() { sed -n "s/^$1=//p" /etc/displaymod/displaymod.conf /etc/displaymod.conf 2>/dev/null | head -n 1; }
+save() { # KEY VALUE: through the DisplayMOD service (or its helper, original edition)
+  if [ -x "$SEND" ]; then "$SEND" set "$1" "$2" >/dev/null 2>&1
+  else sudo -n /usr/lib/displaymod/displaymod-ctl set "$1" "$2" >/dev/null 2>&1; fi
+}
+apply() { /usr/lib/displaymod/bigterm-tmux >/dev/null 2>&1; }
+
+# Fonts, as in the DisplayMOD app. r/t step within the face; the menu's
+# Text size row and F6 go through all of them.
+FONTS=(t12 t14 t16 t18 t20 ct4x7 ct6x10 ct8x14 v8 v16)
+font_name() {
+  case "$1" in
+    t*)  echo "Terminus ${1#t}" ;;
+    ct*) echo "CardTerm ${1#ct}" ;;
+    v*)  echo "VGA 8x${1#v}" ;;
+  esac
+}
+font_cur() { f=$(conf FONT); for x in "${FONTS[@]}"; do [ "$x" = "$f" ] && { echo "$f"; return; }; done; echo t12; }
+font_step() { # -1 | 1 | next | all-1 | all+1
+  local cur fam list=() i n
+  cur=$(font_cur)
+  case "$1" in
+    next|all+1) list=("${FONTS[@]}"); d=1 ;;
+    all-1)      list=("${FONTS[@]}"); d=-1 ;;
+    *)          d=$1
+                case "$cur" in ct*) fam=ct ;; t*) fam=t ;; *) fam=v ;; esac
+                for x in "${FONTS[@]}"; do
+                  case "$fam$x" in tt[0-9]*|ctct*|vv*) list+=("$x") ;; esac
+                done ;;
+  esac
+  n=${#list[@]}
+  for ((i = 0; i < n; i++)); do [ "${list[i]}" = "$cur" ] && break; done
+  if [ "$1" = -1 ] || [ "$1" = 1 ]; then         # r/t stop at the ends, like Gh0st
+    i=$((i + d)); [ $i -lt 0 ] || [ $i -ge $n ] && return
+  else
+    i=$(( (i + d + n) % n ))
+  fi
+  save FONT "${list[i]}"
+  # As Gh0st: "Text 6x12, grid 53x20", once the screen has its new size
+  local f=${list[i]} cell
+  case "$f" in
+    t12) cell=6x12 ;; t14) cell=8x14 ;; t16) cell=8x16 ;; t18) cell=10x18 ;; t20) cell=10x20 ;;
+    ct*) cell=${f#ct} ;; v*) cell=8x${f#v} ;;
+  esac
+  setsid sh -c 'sleep 0.8; exec "$@"' _ "${T[@]}" display-message "Text $cell, grid #{window_width}x#{window_height}" \
+    </dev/null >/dev/null 2>&1 &
+}
+
+toggle() { if [ "$(conf "$1")" = "$2" ]; then save "$1" "$3"; else save "$1" "$2"; fi; }
+cycle() { # KEY DIR DEFAULT VALUES...
+  local k=$1 d=$2 def=$3 cur i n; shift 3
+  cur=$(conf "$k"); [ -n "$cur" ] || cur=$def
+  n=$#; local v=("$@")
+  for ((i = 0; i < n; i++)); do [ "${v[i]}" = "$cur" ] && break; done
+  [ $i -ge $n ] && i=0
+  save "$k" "${v[(i + d + n) % n]}"
+}
+
+battery() {
+  for b in /sys/class/power_supply/*; do
+    [ -r "$b/capacity" ] || continue
+    c=$(cat "$b/capacity"); s=$(cat "$b/status" 2>/dev/null)
+    case "$s" in Charging) echo "$c%+" ;; *) echo "$c%" ;; esac
+    return
+  done
+}
+
+case "$1" in
+  size)    if [ "$2" = next ]; then font_step next; else font_step "$2"; fi; exit 0 ;;
+  grid)    toggle TERM_GRID magnify fit; apply
+           "${T[@]}" display-message "Grid: $([ "$(conf TERM_GRID)" = magnify ] && echo Magnify || echo Fit)"; exit 0 ;;
+  bar)     toggle TERM_BAR 0 1; apply; exit 0 ;;
+  battery) battery; exit 0 ;;
+esac
+
+# ------------------------------------------------------------- the pages
+PANE=$("${T[@]}" show -gv @dm_pane 2>/dev/null)
+CLIENT=$("${T[@]}" show -gv @dm_client 2>/dev/null)
+[ -n "$PANE" ] || PANE=$("${T[@]}" display -p '#{pane_id}')
+
+C_HEAD=$'\e[36m' C_DIM=$'\e[90m' C_SEL=$'\e[30;46m' C_OFF=$'\e[0m'
+
+# Run a tmux job once this popup has closed, so it acts on the terminal
+later() {
+  setsid bash -c 'sleep 0.15; "$@"' _ "$@" </dev/null >/dev/null 2>&1 &
+  exit 0
+}
+
+key() { # one key into $K, as a word: up down left right pgup pgdn enter esc, or the character
+  local k r
+  K=none
+  IFS= read -rsn1 k || { K=esc; return; }
+  if [ "$k" = $'\e' ]; then
+    IFS= read -rsn1 -t 0.03 r || { K=esc; return; }
+    if [ "$r" = "[" ] || [ "$r" = O ]; then
+      IFS= read -rsn1 -t 0.03 r
+      case "$r" in
+        A) K=up ;; B) K=down ;; C) K=right ;; D) K=left ;;
+        5) read -rsn1 -t 0.03; K=pgup ;; 6) read -rsn1 -t 0.03; K=pgdn ;;
+        *) while IFS= read -rsn1 -t 0.03 r && [[ "$r" != [~A-Za-z] ]]; do :; done ;;
+      esac
+    fi
+  elif [ -z "$k" ] || [ "$k" = $'\r' ]; then K=enter
+  elif [ "$k" = $'\t' ]; then K=Tab
+  else K=$k; fi
+}
+
+# The popup's size, read once and again when it changes
+size() { read -r LINES_ COLS_ < <(stty size 2>/dev/null); LINES_=${LINES_:-15} COLS_=${COLS_:-40}; }
+trap 'size' WINCH
+
+# Keys typed while a page is busy are not echoed, and held keys don't wait
+# for a redraw each: all waiting keys are handled, then it draws once.
+quiet() { stty -echo -icanon min 1 2>/dev/null; trap 'stty echo icanon 2>/dev/null' EXIT; }
+
+# rows: "kind|label|keys|id" with kind H (heading), A (action), C (choice), T (on/off)
+# VALS holds each row's value, read when the page opens and after a change
+refresh() {
+  local i kind id
+  VALS=()
+  for ((i = 0; i < ${#ROWS[@]}; i++)); do
+    kind=${ROWS[i]%%|*} id=${ROWS[i]##*|}
+    case "$kind" in C|T) VALS[i]=$(value "$id") ;; esac
+  done
+}
+
+draw() { # the list with the selection at $sel
+  local i kind label keys id val left right out sp pad
+  local avail=$((LINES_ - 1))
+  [ $sel -lt $top0 ] && top0=$sel
+  [ $sel -ge $((top0 + avail)) ] && top0=$((sel - avail + 1))
+  out=$'\e[H\e[2J'
+  for ((i = top0; i < ${#ROWS[@]} && i < top0 + avail; i++)); do
+    IFS='|' read -r kind label keys id <<<"${ROWS[i]}"
+    if [ "$kind" = H ]; then out+="${C_HEAD}${label}${C_OFF}"$'\r\n'; continue; fi
+    val=${VALS[i]}
+    left=" $label"
+    case "$kind" in
+      C) [ -n "$val" ] && right="‹ $val › " || right="" ;;
+      T) right="$val " ;;
+      *) right="" ;;
+    esac
+    [ "$id" = "$confirm" ] && right="Enter again "
+    pad=$((COLS_ - ${#left} - ${#right} - ${#keys} - 1))
+    [ $pad -lt 1 ] && pad=1
+    printf -v sp '%*s' "$pad" ''
+    if [ $i -eq $sel ]; then
+      out+="${C_SEL}${left}${sp}${right}${keys} ${C_OFF}"$'\r\n'
+    else
+      out+="${left}${sp}${right}${C_DIM}${keys}${C_OFF} "$'\r\n'
+    fi
+  done
+  out+="${C_DIM} Enter pick  ‹ › change  Esc close${C_OFF}"
+  printf '%s' "$out"
+}
+
+move() { # to the next selectable row in direction $1
+  local i=$sel
+  while :; do
+    i=$((i + $1))
+    [ $i -lt 0 ] || [ $i -ge ${#ROWS[@]} ] && return
+    [ "${ROWS[i]%%|*}" != H ] && { sel=$i; return; }
+  done
+}
+
+handle() { # one key; returns 1 to close the page
+  local i keys id
+  case "$K" in
+    esc|q)   return 1 ;;
+    up|f)    move -1; confirm="" ;;
+    down|x)  move 1; confirm="" ;;
+    left|z)  act "${ROWS[sel]##*|}" -1; refresh ;;
+    right|c) act "${ROWS[sel]##*|}" 1; refresh ;;
+    enter)   act "${ROWS[sel]##*|}" 0; refresh ;;
+    none)    ;;
+    *)       for ((i = 0; i < ${#ROWS[@]}; i++)); do   # a row's own key picks it
+               IFS='|' read -r _ _ keys id <<<"${ROWS[i]}"
+               [ "${ROWS[i]%%|*}" = H ] && continue
+               case " $keys " in *" $K "*) sel=$i; act "$id" 0; refresh; break ;; esac
+             done ;;
+  esac
+  return 0
+}
+
+page() { # run the page whose rows/value/act functions are set
+  sel=0 top0=0 confirm=""
+  move 1; [ "${ROWS[0]%%|*}" != H ] && sel=0
+  quiet; size; refresh
+  printf '\e[?25l'
+  while :; do
+    draw
+    key; handle || return
+    while read -t 0; do key; handle || return; done   # keys that came meanwhile
+  done
+}
+
+grid_text() {
+  if [ "$(conf TERM_GRID)" = magnify ]; then echo "Magnify $(conf TERM_SIZE | sed 's/^$/80x24/')"
+  else echo "Fit $("${T[@]}" display -p -t "$PANE" '#{window_width}x#{window_height}')"; fi
+}
+onoff() { [ "$1" = 1 ] && echo on || echo off; }
+
+# ---------------------------------------------------------------- menu
+menu_rows() {
+  ROWS=("H|View" "A|Send Esc|Fn+Esc|esc" "A|Scroll mode|Fn+Space|scroll" "A|Select mode|Fn+V|select"
+        "C|Text size|r t|size" "C|Grid|m|grid" "A|Find|n|find" "A|Paste|p|paste"
+        "H|Tabs" "A|New tab|o|new")
+  [ "$("${T[@]}" display -p -t "$PANE" '#{session_windows}')" -gt 1 ] && ROWS+=("C|Tab|Tab|tab")
+  ROWS+=("A|Close tab|w|close" "H|Settings" "T|Top bar|b|bar" "A|More settings|s|settings"
+         "H|App · DisplayMOD ${VERSION:-?}" "A|Help|h|help" "A|Close app||quit")
+}
+menu_value() {
+  case "$1" in
+    size) font_name "$(font_cur)" ;;
+    grid) grid_text ;;
+    tab)  "${T[@]}" display -p -t "$PANE" '#{window_index} of #{session_windows}' ;;
+    bar)  [ "$(conf TERM_BAR)" = 0 ] && echo off || echo on ;;
+  esac
+}
+menu_act() { # id, step (-1 / 1, or 0 for Enter)
+  case "$1" in
+    esc)      later "${T[@]}" send-keys -t "$PANE" Escape ;;
+    scroll)   later "${T[@]}" set -g @dm_mode scroll \; copy-mode -t "$PANE" ;;
+    select)   later "${T[@]}" set -g @dm_mode select \; copy-mode -t "$PANE" ;;
+    size)     [ "$2" = -1 ] && font_step all-1 || font_step all+1 ;;
+    grid)     toggle TERM_GRID magnify fit; apply ;;
+    find)     later "${T[@]}" set -g @dm_mode find \; copy-mode -t "$PANE" \; command-prompt -t "$CLIENT" -i -p "Find:" "send -X -t $PANE search-backward-incremental '%%'" ;;
+    paste)    later "${T[@]}" paste-buffer -p -t "$PANE" ;;
+    new)      # after this tab (new-window -a takes a window, not a pane)
+              IFS=' ' read -r win dir < <("${T[@]}" display -p -t "$PANE" '#{window_id} #{pane_current_path}')
+              later "${T[@]}" new-window -a -t "$win" -c "${dir:-$HOME}" ;;
+    tab)      if [ "$2" = -1 ]; then "${T[@]}" previous-window -t "$PANE"; else "${T[@]}" next-window -t "$PANE"; fi
+              sess=$("${T[@]}" display -p -t "$PANE" '#{session_name}')
+              PANE=$("${T[@]}" display -p -t "$sess:" '#{pane_id}')
+              "${T[@]}" set -g @dm_pane "$PANE" ;;
+    close)    if [ "$confirm" = close ]; then later "${T[@]}" kill-window -t "$PANE"; fi; confirm=close; return ;;
+    bar)      toggle TERM_BAR 0 1; apply ;;
+    settings) [ "$2" = 0 ] && { settings; exit 0; } ;;
+    help)     [ "$2" = 0 ] && { help; exit 0; } ;;
+    quit)     if [ "$confirm" = quit ]; then
+                pid=$("${T[@]}" show -gv @dm_term_pid 2>/dev/null)
+                [ -n "$pid" ] && kill -TERM "$pid"
+                exit 0
+              fi
+              confirm=quit; return ;;
+  esac
+  confirm=""
+}
+menu() {
+  VERSION=$(dpkg-query -W -f='${Version}' displaymod 2>/dev/null)
+  value() { menu_value "$@"; }
+  act() { menu_act "$@"; menu_rows; }
+  menu_rows; page
+}
+
+# ------------------------------------------------------------ settings
+settings() {
+  ROWS=("H|Terminal" "C|Text size||size" "C|Grid||grid" "C|Magnify grid||msize" "T|Top bar||bar"
+        "C|Scrollback||sb" "C|Cursor||cursor" "T|Alt sends Esc||alt" "T|Text wrap||wrap")
+  value() {
+    case "$1" in
+      size)   font_name "$(font_cur)" ;;
+      grid)   [ "$(conf TERM_GRID)" = magnify ] && echo Magnify || echo Fit ;;
+      msize)  s=$(conf TERM_SIZE); echo "${s:-80x24}" ;;
+      bar)    [ "$(conf TERM_BAR)" = 0 ] && echo off || echo on ;;
+      sb)     s=$(conf SCROLLBACK); echo "${s:-10000} lines" ;;
+      cursor) case "$(conf CURSOR)" in underline) echo Underline ;; half) echo "Half block" ;; *) echo Block ;; esac ;;
+      alt)    [ "$(conf ALT_ESC)" = 0 ] && echo off || echo on ;;
+      wrap)   [ "$(conf WRAP)" = 0 ] && echo off || echo on ;;
+    esac
+  }
+  act() {
+    local d=$2; [ "$d" = 0 ] && d=1
+    case "$1" in
+      size)   [ "$d" = -1 ] && font_step all-1 || font_step all+1 ;;
+      grid)   toggle TERM_GRID magnify fit; apply ;;
+      msize)  cycle TERM_SIZE "$d" 80x24 80x24 100x30 120x40 132x43; apply ;;
+      bar)    toggle TERM_BAR 0 1; apply ;;
+      sb)     cycle SCROLLBACK "$d" 10000 2000 10000 50000; apply ;;
+      cursor) cycle CURSOR "$d" block block underline half ;;
+      alt)    toggle ALT_ESC 0 1 ;;
+      wrap)   toggle WRAP 0 1; apply ;;
+    esac
+  }
+  page
+}
+
+# ---------------------------------------------------------------- help
+help() {
+  local top=0 lines cols k n
+  mapfile -t H < "$HELP"
+  n=${#H[@]}
+  quiet; size
+  printf '\e[?25l'
+  while :; do
+    lines=$LINES_ cols=$COLS_
+    local avail=$((lines - 1)) out=$'\e[H\e[2J' i
+    [ $top -gt $((n - avail)) ] && top=$((n - avail))
+    [ $top -lt 0 ] && top=0
+    for ((i = top; i < n && i < top + avail; i++)); do
+      case "${H[i]}" in
+        '#'*) out+="${C_HEAD}${H[i]#\#}${C_OFF}"$'\r\n' ;;
+        *)    out+="${H[i]:0:cols}"$'\r\n' ;;
+      esac
+    done
+    out+="${C_DIM} f x scroll  Esc close${C_OFF}"
+    printf '%s' "$out"
+    key; k=$K
+    while read -t 0; do                          # held keys: catch up, then draw
+      case "$k" in up|f) top=$((top - 1)) ;; down|x) top=$((top + 1)) ;; *) break ;; esac
+      key; k=$K
+    done
+    case "$k" in
+      esc|q|h|enter) return ;;
+      up|f) top=$((top - 1)) ;;
+      down|x) top=$((top + 1)) ;;
+      pgup) top=$((top - avail)) ;;
+      pgdn|' ') top=$((top + avail)) ;;
+    esac
+  done
+}
+
+case "$1" in
+  settings) settings ;;
+  help)     help ;;
+  *)        menu ;;
+esac
+exit 0
