@@ -4,13 +4,14 @@
  * A terminal on the ILI9341 EXT display, laid out like the Gh0st OS
  * terminal: a tmux client (socket "displaymod", session "dm") that this
  * program runs in a pty and draws on the EXT display's console. Keys are
- * read straight from the Cardputer keyboard (grabbed, so nothing leaks to
- * the launcher or the Linux console) and sent to that client. The built-in
+ * read straight from the Cardputer keyboard and sent to that client. It is
+ * not grabbed: the launcher has to see Esc held (it closes every app) and
+ * Fn+Tab. The service keeps the keys out of the Linux console. The built-in
  * screen shows a clock/status page, or is dark if "Built-in dark in
  * BigTermCLI" is on in DisplayMOD.
  *
  *   Esc tap   the menu (bigterm-menu in a tmux popup)   Fn+Esc  Esc
- *   hold Esc  quit, with a bar that fills for 0.7 s
+ *   hold Esc  the launcher closes the app: 3 s, with its own strip, then SIGTERM
  *   Fn+Space  scroll mode   Fn+V  select mode   Fn+R/T  text size
  *   Fn+F/X/Z/C arrows, Fn+K/N home/end, Fn+L/M page, Fn+1..0 F1..F10
  * The modes, tabs and top bar live in bigterm.tmux.conf / bigterm-tmux.
@@ -57,7 +58,7 @@
 #ifndef KEY_DVD
 #define KEY_DVD 389
 #endif
-#define HOLD_MS   700           /* hold Esc this long to quit (as Gh0st) */
+#define TAP_MS    500           /* Esc held longer is the launcher's: its strip shows from here */
 
 /* BigTermCLI fonts and their cols x rows on the 320x240 display: used until
  * the console reports its own size. */
@@ -76,6 +77,8 @@ static const font_t *font_find(const char *name)
 }
 
 static volatile sig_atomic_t g_stop;
+static volatile sig_atomic_t g_resumed;
+static void on_resume(int sig) { (void)sig; g_resumed = 1; }
 static void on_signal(int s) { (void)s; g_stop = 1; }
 
 static uint64_t now_ms(void)
@@ -299,7 +302,7 @@ static void put_row(fb_t *fb, int y, const uint16_t *px)
 }
 
 
-static void render_status(canvas_t *c, int hold_pc, int info_tick)
+static void render_status(canvas_t *c, int info_tick)
 {
     static char bat[32], ip[48], ram[32], cpu[32];
     if (info_tick || !bat[0]) {
@@ -334,7 +337,6 @@ static void render_status(canvas_t *c, int hold_pc, int info_tick)
     }
     for (int x = 0; x < c->w; x++) c->px[(c->h - 26) * c->w + x] = LINE;
     draw_small(c, 10, c->h - 20, "Esc menu   fn+H keys   hold Esc quit", DIMC);
-    if (hold_pc >= 0) draw_hold_toast(c, c->h - 2, "Hold to exit", hold_pc);   /* as Gh0st OS */
 }
 
 /* ------------------------------------------------------ the EXT console */
@@ -417,33 +419,12 @@ static void set_cursor_shape(const char *name)
     snprintf(g_cur_seq, sizeof g_cur_seq, "\033[?%sc", n);
 }
 
-/* The "hold Esc" bar on the console's bottom row, over tmux's screen */
-static void draw_hold_bar(int fd, int cols, int rows, int pc)
-{
-    const char *label = " Hold Esc to quit ";
-    int bw = cols - 18 - 4;
-    if (bw > 20) bw = 20;
-    if (bw < 4) bw = 4;
-    char buf[512];
-    int n = snprintf(buf, sizeof buf, "\0337\033[%d;1H\033[0;30;46m%s", rows, label);
-    int fill = bw * pc / 100;
-    for (int i = 0; i < bw && n < (int)sizeof buf - 16; i++)
-        n += snprintf(buf + n, sizeof buf - n, "%s", i < fill ? "\xE2\x96\x88" : "\xE2\x96\x91");
-    n += snprintf(buf + n, sizeof buf - n, " \033[K\033[0m\0338");
-    if (write(fd, buf, n) < 0) {}
-}
-
 static void tmux_run(char *const argv[]) { spawn(argv, 1); }
 
-/* The EXT display's framebuffer, for the hold toast and screenshots */
+/* The EXT display's framebuffer, for screenshots */
 static fb_t g_ext;
 static int g_ext_ok;
 
-static void ext_toast(int pc)
-{
-    canvas_t c = {(uint16_t *)g_ext.mem, g_ext.stride / 2, g_ext.h};
-    draw_hold_toast(&c, g_ext.h - 2, "Hold to exit", pc);
-}
 
 /* ---- Fn+J: the EXT display to ~/Pictures/Screenshots (PNG, as Gh0st OS) */
 static uint32_t crc_tab[256];
@@ -566,6 +547,7 @@ int main(void)
     signal(SIGTERM, on_signal);
     signal(SIGINT, on_signal);
     signal(SIGHUP, on_signal);
+    signal(SIGCONT, on_resume);
     signal(SIGPIPE, SIG_IGN);
 
     /* Built-in screen */
@@ -586,8 +568,7 @@ int main(void)
     if (once) {
         static uint16_t px[320 * 170];
         canvas_t tc = {px, 320, 170};
-        const char *h = getenv("DM_HOLD_PC");
-        render_status(&tc, h ? atoi(h) : -1, 1);
+        render_status(&tc, 1);
         FILE *o = fopen(once, "wb");
         if (o) { fwrite(px, 2, 320 * 170, o); fclose(o); }
         return 0;
@@ -603,10 +584,9 @@ int main(void)
         return 1;
     }
 
-    /* Keyboard: take it for this app only */
+    /* Keyboard */
     int kfd = open_keyboard();
     if (kfd < 0) { fprintf(stderr, "displaymod-term: no keyboard\n"); return 1; }
-    ioctl(kfd, EVIOCGRAB, 1);
 
     /* The EXT display's console, from the service */
     int ext_tty = bigterm_on();
@@ -624,7 +604,6 @@ int main(void)
             draw_small(&cv, 10, 80, "Open DisplayMOD to check it.", rgb(0x6E, 0x76, 0x81));
             for (int y = 0; y < fb0.h; y++) put_row(&fb0, y, cur + y * fb0.w);
         }
-        ioctl(kfd, EVIOCGRAB, 0);
         sleep(3);
         return 1;
     }
@@ -693,17 +672,24 @@ int main(void)
 
     int shift = 0, ctrl = 0, alt = 0, fn = 0;
     uint64_t esc_down = 0, last_draw = 0, last_info = 0, last_conf = 0;
-    int hold_drawn = 0;
+    int lit = 0;                       /* a dark built-in is on for the launcher's strip */
     /* Holding a key repeats it with the launcher's timing: after 500 ms, every 50 ms.
      * The keyboard driver sends no repeats, so they are made here. */
     int rep_code = 0;
     uint64_t rep_next = 0;
-    int force = 1, quit = 0;
+    int force = 1;
 
-    while (!g_stop && !quit) {
+    while (!g_stop) {
         struct pollfd pf[2] = {{kfd, POLLIN, 0}, {pty, POLLIN, 0}};
         poll(pf, 2, esc_down ? 40 : rep_code ? 20 : 500);
         uint64_t t = now_ms();
+
+        if (g_resumed) {               /* back from the app switcher: keys let go meanwhile */
+            g_resumed = 0;
+            shift = ctrl = alt = fn = rep_code = 0;
+            esc_down = 0;
+            force = 1;
+        }
 
         if (relight_at && t >= relight_at) {
             long cur_bl = 0;
@@ -768,15 +754,15 @@ int main(void)
             case KEY_FN: case KEY_DVD: fn = down; continue;
             }
 
-            /* Esc: a tap opens the menu (tmux binds Esc), held it quits,
-             * Fn+Esc is Esc for the program */
+            /* Esc: a tap opens the menu (tmux binds Esc), held it is the
+             * launcher's, Fn+Esc is Esc for the program */
             if (code == KEY_ESC) {
                 if (ev.value == 1) {
                     if (fn) { if (write(pty, "\033[9900~", 7) < 0) {} }
                     else esc_down = t;
                 } else if (ev.value == 0 && esc_down) {
+                    if (t - esc_down < TAP_MS && write(pty, "\033", 1) < 0) {}
                     esc_down = 0;
-                    if (write(pty, "\033", 1) < 0) {}
                 }
                 continue;
             }
@@ -849,24 +835,16 @@ int main(void)
             if (seq && write(pty, seq, strlen(seq)) < 0) {}
         }
 
-        /* Hold Esc to quit: a bar fills on both screens */
-        int hold_pc = -1;
-        if (esc_down) {
-            uint64_t held = t - esc_down;
-            if (held >= HOLD_MS) { quit = 1; break; }
-            if (held >= 120) {                       /* not for a quick tap */
-                hold_pc = (int)(held * 100 / HOLD_MS);
-                if (g_ext_ok && g_ext.bpp == 16) ext_toast(hold_pc);
-                else draw_hold_bar(con, ws.ws_col, ws.ws_row, hold_pc);
-                hold_drawn = 1;
-                force = 1;
-            }
-        } else if (hold_drawn) {                     /* let go early: tmux redraws */
-            hold_drawn = 0;
-            force = 1;
-            if (client[0]) {
-                char *argv[] = {"tmux", "-L", "displaymod", "refresh-client", "-t", client, NULL};
-                tmux_run(argv);
+        /* Esc held: the launcher's strip shows on the built-in, so a dark one lights up */
+        int want_lit = dimmed && esc_down && t - esc_down >= TAP_MS;
+        if (want_lit != lit) {
+            lit = want_lit;
+            if (lightctl) builtin_light(lit);
+            else {
+                long max = 255;
+                read_int("/sys/class/backlight/backlight/max_brightness", &max);
+                FILE *b = fopen("/sys/class/backlight/backlight/brightness", "w");
+                if (b) { fprintf(b, "%ld", lit ? max : 0L); fclose(b); }
             }
         }
 
@@ -875,7 +853,7 @@ int main(void)
             last_draw = t;
             int info = t - last_info >= 5000;
             if (info) last_info = t;
-            render_status(&cv, hold_pc, info);
+            render_status(&cv, info);
             for (int y = 0; y < fb0.h; y++) {
                 const uint16_t *a = cur + y * fb0.w, *b = prev + y * fb0.w;
                 if (force || memcmp(a, b, fb0.w * 2)) put_row(&fb0, y, a);
@@ -896,6 +874,5 @@ int main(void)
     close(con);
     bigterm_off();
     if (dimmed && lightctl) builtin_light(1);
-    ioctl(kfd, EVIOCGRAB, 0);
     return 0;
 }

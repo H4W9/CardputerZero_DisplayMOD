@@ -1,7 +1,7 @@
 #Typing
 Esc (tap)      menu
 Fn+Esc         Esc to the program
-hold Esc       quit BigTermCLI
+hold Esc 3 s   quit BigTermCLI
 Fn+F / X       up / down (history)
 Fn+Z / C       left / right
 Fn+K / N       line start / end

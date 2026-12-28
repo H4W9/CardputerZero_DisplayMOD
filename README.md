@@ -43,7 +43,7 @@ Leave the touch (T_*) and SD pins unconnected and don't use pin 2 (5V in). Power
 Copy the `.deb` to the CardputerZero, then:
 
 ```
-sudo apt install ./displaymod_3.3.17_arm64.deb
+sudo apt install ./displaymod_3.3.19_arm64.deb
 sudo reboot
 ```
 
@@ -83,7 +83,7 @@ Quick settings (brightness, border color, sleep, built-in screen, history) apply
 |---|---|
 | Esc (tap) | menu: Send Esc, scroll and select mode, text size, grid, find, paste, tabs, top bar, more settings, help, close |
 | fn+Esc | Esc to the program |
-| hold Esc | quit: a "Hold to exit" toast fills for 0.7 s, as in Gh0st OS |
+| hold Esc | quit: the launcher closes BigTermCLI after 3 s, as it does every app |
 | fn+F / X, fn+Z / C | up / down (history), left / right |
 | fn+K / N, fn+L / M | line start / end, page up / down |
 | fn+1 … 0 | F1 … F10 |

@@ -18,6 +18,7 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/kd.h>
 #include <linux/vt.h>
 #include <poll.h>
 #include <signal.h>
@@ -57,6 +58,7 @@ static int g_bt_prev_vt;          /* console that was active before BigTermCLI *
 static uid_t g_bt_old_uid;
 static gid_t g_bt_old_gid;
 static mode_t g_bt_old_mode;
+static int g_bt_old_kb = -1;            /* its keyboard mode */
 
 static void on_signal(int s) { (void)s; g_stop = 1; }
 
@@ -175,11 +177,26 @@ static int switch_vt(int vt)
     return prev;
 }
 
+/* The console's own keyboard, off while BigTermCLI has it: the app reads the
+ * keys itself and can't grab them, so without this they would also be typed
+ * into the console, and Alt+arrow would switch away from it. mode < 0 asks. */
+static int console_keys(const char *dev, int mode)
+{
+    int old = -1;
+    int fd = open(dev, O_RDWR | O_NOCTTY | O_NONBLOCK);
+    if (fd < 0) return -1;
+    if (ioctl(fd, KDGKBMODE, &old) != 0) old = -1;
+    if (mode >= 0 && ioctl(fd, KDSKBMODE, mode) != 0) perror("displaymod-daemon: KDSKBMODE");
+    close(fd);
+    return old;
+}
+
 static void bigterm_off(void)
 {
     if (!g_bt_tty) { unlink(BTFLAG); return; }
     char dev[32];
     snprintf(dev, sizeof dev, "/dev/tty%d", g_bt_tty);
+    console_keys(dev, g_bt_old_kb >= 0 && g_bt_old_kb != K_OFF ? g_bt_old_kb : K_UNICODE);
     unlink(BTFLAG);
     if (chown(dev, g_bt_old_uid, g_bt_old_gid) != 0) {}
     chmod(dev, g_bt_old_mode);
@@ -202,6 +219,7 @@ static int bigterm_on(uid_t uid, int pid, int out)
     if (chown(dev, uid, -1) != 0 || chmod(dev, 0620) != 0) { dprintf(out, "cannot hand over %s\n", dev); return 1; }
     g_bt_tty = tty;
     g_bt_pid = pid;
+    g_bt_old_kb = console_keys(dev, K_OFF);
     unlink(BTACK);
     FILE *f = fopen(BTFLAG, "w");
     if (f) { fprintf(f, "%u %d\n", (unsigned)uid, pid); fclose(f); }
@@ -236,6 +254,34 @@ static void bigterm_check(void)
 }
 
 /* ---------------------------------------------------------------- clients */
+
+/* The app's PID as we see it. Gh0st OS runs every app in a PID namespace of
+ * its own, so the number an app says about itself means nothing here. It is
+ * looked up among the parents of the process on the socket (displaymod-send,
+ * started by the app), by the PID each of them has inside its namespace. */
+static int real_pid(int said, int peer)
+{
+    if (said <= 0) return peer;
+    for (int p = peer, depth = 0; p > 1 && depth < 16; depth++) {
+        char path[40], line[256];
+        int parent = 0, inner = 0, levels = 0;
+        snprintf(path, sizeof path, "/proc/%d/status", p);
+        FILE *f = fopen(path, "r");
+        if (!f) break;
+        while (fgets(line, sizeof line, f)) {
+            if (!strncmp(line, "PPid:", 5)) parent = atoi(line + 5);
+            if (!strncmp(line, "NSpid:", 6)) {
+                char *s = line + 6, *e;
+                for (long v; v = strtol(s, &e, 10), e != s; s = e) { inner = (int)v; levels++; }
+            }
+        }
+        fclose(f);
+        if (levels < 2) break;          /* no namespace of its own: what it said is right */
+        if (inner == said) return p;
+        p = parent;
+    }
+    return said;
+}
 
 static int allowed(const char *c)
 {
@@ -275,12 +321,12 @@ static void handle(int c)
     if (n == 0) {
         rc = 2;
     } else if (!strcmp(args[0], "bigterm") && n >= 2 && !strcmp(args[1], "on")) {
-        rc = bigterm_on(cr.uid, n >= 3 ? atoi(args[2]) : (int)cr.pid, c);
+        rc = bigterm_on(cr.uid, real_pid(n >= 3 ? atoi(args[2]) : 0, cr.pid), c);
     } else if (!strcmp(args[0], "bigterm") && n >= 2 && !strcmp(args[1], "off")) {
         bigterm_off();
         rc = 0;
     } else if (!strcmp(args[0], "ui") && n >= 2 && !strcmp(args[1], "on")) {
-        rc = ui_on(n >= 3 ? atoi(args[2]) : (int)cr.pid, c);
+        rc = ui_on(real_pid(n >= 3 ? atoi(args[2]) : 0, cr.pid), c);
     } else if (!strcmp(args[0], "ui") && n >= 2 && !strcmp(args[1], "off")) {
         unlink(UIFLAG);
         rc = 0;
